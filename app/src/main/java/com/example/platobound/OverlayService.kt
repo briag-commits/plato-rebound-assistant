@@ -273,4 +273,15 @@ class OverlayService : Service() {
     private fun buildNotification(): Notification {
         return Notification.Builder(this, "plato_rebound_channel")
             .setContentTitle("Plato Rebound Assistant actif")
-            .setContentText("Touchez la bulle
+            .setContentText("Touchez la bulle pour analyser le ballon et les rebonds")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .build()
+    }
+
+    override fun onDestroy() {
+        releaseProjection()
+        if (::bubbleView.isInitialized) windowManager.removeView(bubbleView)
+        if (::rendererView.isInitialized) windowManager.removeView(rendererView)
+        super.onDestroy()
+    }
+}
