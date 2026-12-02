@@ -38,12 +38,13 @@ class OverlayService : Service() {
     private val analyzer = FrameAnalyzer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isLiveTracking = false
+    private var lastKnownBall: PointF? = null
 
     private val liveDetectionRunnable = object : Runnable {
         override fun run() {
             if (isLiveTracking) {
-                triggerAutoDetection(rotateAngleOnRun = false)
-                mainHandler.postDelayed(this, 250L)
+                refreshOverlay(rotateAngleOnRun = false)
+                mainHandler.postDelayed(this, 120L)
             }
         }
     }
@@ -76,10 +77,10 @@ class OverlayService : Service() {
     private fun setupOverlayViews() {
         val metrics = resources.displayMetrics
         val defaultField = RectF(
-            metrics.widthPixels * 0.205f,
-            metrics.heightPixels * 0.185f,
-            metrics.widthPixels * 0.795f,
-            metrics.heightPixels * 0.805f
+            metrics.widthPixels * 0.21f,
+            metrics.heightPixels * 0.19f,
+            metrics.widthPixels * 0.79f,
+            metrics.heightPixels * 0.795f
         )
 
         rendererView = OverlayRendererView(this).apply {
@@ -133,7 +134,7 @@ class OverlayService : Service() {
                         moved = false
 
                         bubbleView.setBackgroundColor(0xCC00E5FF.toInt())
-                        bubbleView.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start()
+                        bubbleView.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start()
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -148,14 +149,14 @@ class OverlayService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        bubbleView.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                        bubbleView.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
                         mainHandler.postDelayed({
                             bubbleView.setBackgroundColor(0xCC1E293B.toInt())
-                        }, 150)
+                        }, 140)
 
                         if (!moved) {
                             v.performClick()
-                            triggerAutoDetection(rotateAngleOnRun = true)
+                            refreshOverlay(rotateAngleOnRun = true)
                         }
                         return true
                     }
@@ -201,23 +202,24 @@ class OverlayService : Service() {
 
         mainHandler.removeCallbacks(liveDetectionRunnable)
         isLiveTracking = true
-        mainHandler.postDelayed(liveDetectionRunnable, 250L)
+        mainHandler.postDelayed(liveDetectionRunnable, 120L)
     }
 
-    private fun triggerAutoDetection(rotateAngleOnRun: Boolean = true) {
+    private fun refreshOverlay(rotateAngleOnRun: Boolean) {
+        if (rotateAngleOnRun) {
+            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 10f).let {
+                if (it > 180f) it - 360f else it
+            }
+        }
+
         val reader = imageReader
         val image = reader?.acquireLatestImage()
 
         if (image == null) {
-            rendererView.ballPosition = PointF(
+            rendererView.ballPosition = lastKnownBall ?: PointF(
                 rendererView.fieldRect.centerX(),
                 rendererView.fieldRect.centerY()
             )
-            if (rotateAngleOnRun) {
-                rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
-                    if (it > 180f) it - 360f else it
-                }
-            }
             rendererView.invalidate()
             return
         }
@@ -252,19 +254,17 @@ class OverlayService : Service() {
             val detected = analyzer.detectBallPosition(fullBitmap, scaledField)
             fullBitmap.recycle()
 
-            rendererView.ballPosition = if (detected != null) {
-                PointF(detected.x / scaleX, detected.y / scaleY)
+            if (detected != null) {
+                val mapped = PointF(detected.x / scaleX, detected.y / scaleY)
+                lastKnownBall = mapped
+                rendererView.ballPosition = mapped
             } else {
-                PointF(
+                rendererView.ballPosition = lastKnownBall ?: PointF(
                     rendererView.fieldRect.centerX(),
                     rendererView.fieldRect.centerY()
                 )
             }
-            if (rotateAngleOnRun) {
-                rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
-                    if (it > 180f) it - 360f else it
-                }
-            }
+
             rendererView.invalidate()
         }
     }
@@ -293,7 +293,7 @@ class OverlayService : Service() {
     private fun buildNotification(): Notification {
         return Notification.Builder(this, "plato_rebound_channel")
             .setContentTitle("Plato Rebound Assistant actif")
-            .setContentText("Touchez la bulle pour analyser le ballon et les rebonds")
+            .setContentText("Suivi en direct du ballon et des rebonds")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
     }
