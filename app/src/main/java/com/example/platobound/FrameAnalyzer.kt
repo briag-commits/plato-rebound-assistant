@@ -13,10 +13,10 @@ class FrameAnalyzer {
         val top = fieldRect.top.toInt().coerceIn(0, bitmap.height - 1)
         val bottom = fieldRect.bottom.toInt().coerceIn(top + 1, bitmap.height)
 
-        val cellSize = 16
-        var bestCellScore = 0
-        var bestCellCenterX = -1f
-        var bestCellCenterY = -1f
+        val cellSize = 14
+        var bestScore = 0
+        var bestX = -1f
+        var bestY = -1f
 
         var cy = top
         while (cy < bottom) {
@@ -43,7 +43,7 @@ class FrameAnalyzer {
                             whiteCount++
                             sumX += x
                             sumY += y
-                        } else if (r < 65 && g < 65 && b < 65) {
+                        } else if (r < 70 && g < 70 && b < 70) {
                             darkCount++
                         }
                         x += 2
@@ -51,19 +51,17 @@ class FrameAnalyzer {
                     y += 2
                 }
 
-                // Le ballon combine du blanc et du noir sur une petite surface compacte
-                val score = if (whiteCount >= 3 && darkCount >= 1 && whiteCount <= 45) {
-                    whiteCount * 2 + darkCount * 3
-                } else if (whiteCount in 4..28) {
-                    whiteCount
-                } else {
-                    0
+                // Ballon = petit disque compact mêlant blanc et noir
+                val score = when {
+                    whiteCount in 2..40 && darkCount >= 1 -> whiteCount * 3 + darkCount * 4
+                    whiteCount in 3..22 -> whiteCount * 2
+                    else -> 0
                 }
 
-                if (score > bestCellScore && whiteCount > 0) {
-                    bestCellScore = score
-                    bestCellCenterX = sumX.toFloat() / whiteCount
-                    bestCellCenterY = sumY.toFloat() / whiteCount
+                if (score > bestScore && whiteCount > 0) {
+                    bestScore = score
+                    bestX = sumX.toFloat() / whiteCount
+                    bestY = sumY.toFloat() / whiteCount
                 }
 
                 cx += cellSize
@@ -71,8 +69,8 @@ class FrameAnalyzer {
             cy += cellSize
         }
 
-        return if (bestCellScore > 0 && bestCellCenterX >= 0f && bestCellCenterY >= 0f) {
-            PointF(bestCellCenterX, bestCellCenterY)
+        return if (bestScore > 0 && bestX >= 0f && bestY >= 0f) {
+            PointF(bestX, bestY)
         } else {
             null
         }
