@@ -37,6 +37,16 @@ class OverlayService : Service() {
 
     private val analyzer = FrameAnalyzer()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var isLiveTracking = false
+
+    private val liveDetectionRunnable = object : Runnable {
+        override fun run() {
+            if (isLiveTracking) {
+                triggerAutoDetection(rotateAngleOnRun = false)
+                mainHandler.postDelayed(this, 250L)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -145,7 +155,7 @@ class OverlayService : Service() {
 
                         if (!moved) {
                             v.performClick()
-                            triggerAutoDetection()
+                            triggerAutoDetection(rotateAngleOnRun = true)
                         }
                         return true
                     }
@@ -188,9 +198,13 @@ class OverlayService : Service() {
             null,
             mainHandler
         )
+
+        mainHandler.removeCallbacks(liveDetectionRunnable)
+        isLiveTracking = true
+        mainHandler.postDelayed(liveDetectionRunnable, 250L)
     }
 
-    private fun triggerAutoDetection() {
+    private fun triggerAutoDetection(rotateAngleOnRun: Boolean = true) {
         val reader = imageReader
         val image = reader?.acquireLatestImage()
 
@@ -199,8 +213,10 @@ class OverlayService : Service() {
                 rendererView.fieldRect.centerX(),
                 rendererView.fieldRect.centerY()
             )
-            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
-                if (it > 180f) it - 360f else it
+            if (rotateAngleOnRun) {
+                rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
+                    if (it > 180f) it - 360f else it
+                }
             }
             rendererView.invalidate()
             return
@@ -244,14 +260,18 @@ class OverlayService : Service() {
                     rendererView.fieldRect.centerY()
                 )
             }
-            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
-                if (it > 180f) it - 360f else it
+            if (rotateAngleOnRun) {
+                rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
+                    if (it > 180f) it - 360f else it
+                }
             }
             rendererView.invalidate()
         }
     }
 
     private fun releaseProjection() {
+        isLiveTracking = false
+        mainHandler.removeCallbacks(liveDetectionRunnable)
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.close()
