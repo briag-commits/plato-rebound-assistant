@@ -76,10 +76,10 @@ class OverlayService : Service() {
     private fun setupOverlayViews() {
         val metrics = resources.displayMetrics
         val defaultField = RectF(
-            metrics.widthPixels * 0.18f,
-            metrics.heightPixels * 0.17f,
-            metrics.widthPixels * 0.82f,
-            metrics.heightPixels * 0.83f
+            metrics.widthPixels * 0.205f,
+            metrics.heightPixels * 0.185f,
+            metrics.widthPixels * 0.795f,
+            metrics.heightPixels * 0.805f
         )
 
         rendererView = OverlayRendererView(this).apply {
