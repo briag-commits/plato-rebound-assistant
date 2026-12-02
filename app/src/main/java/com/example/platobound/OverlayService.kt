@@ -66,10 +66,10 @@ class OverlayService : Service() {
     private fun setupOverlayViews() {
         val metrics = resources.displayMetrics
         val defaultField = RectF(
-            metrics.widthPixels * 0.08f,
-            metrics.heightPixels * 0.22f,
-            metrics.widthPixels * 0.92f,
-            metrics.heightPixels * 0.78f
+            metrics.widthPixels * 0.18f,
+            metrics.heightPixels * 0.17f,
+            metrics.widthPixels * 0.82f,
+            metrics.heightPixels * 0.83f
         )
 
         rendererView = OverlayRendererView(this).apply {
@@ -121,6 +121,9 @@ class OverlayService : Service() {
                         touchX = event.rawX
                         touchY = event.rawY
                         moved = false
+
+                        bubbleView.setBackgroundColor(0xCC00E5FF.toInt())
+                        bubbleView.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start()
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -135,6 +138,11 @@ class OverlayService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
+                        bubbleView.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                        mainHandler.postDelayed({
+                            bubbleView.setBackgroundColor(0xCC1E293B.toInt())
+                        }, 150)
+
                         if (!moved) {
                             v.performClick()
                             triggerAutoDetection()
@@ -183,8 +191,21 @@ class OverlayService : Service() {
     }
 
     private fun triggerAutoDetection() {
-        val reader = imageReader ?: return
-        val image = reader.acquireLatestImage() ?: return
+        val reader = imageReader
+        val image = reader?.acquireLatestImage()
+
+        if (image == null) {
+            rendererView.ballPosition = PointF(
+                rendererView.fieldRect.centerX(),
+                rendererView.fieldRect.centerY()
+            )
+            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
+                if (it > 180f) it - 360f else it
+            }
+            rendererView.invalidate()
+            return
+        }
+
         image.use {
             val plane = it.planes[0]
             val buffer = plane.buffer
@@ -215,13 +236,18 @@ class OverlayService : Service() {
             val detected = analyzer.detectBallPosition(fullBitmap, scaledField)
             fullBitmap.recycle()
 
-            if (detected != null) {
-                rendererView.ballPosition = PointF(
-                    detected.x / scaleX,
-                    detected.y / scaleY
+            rendererView.ballPosition = if (detected != null) {
+                PointF(detected.x / scaleX, detected.y / scaleY)
+            } else {
+                PointF(
+                    rendererView.fieldRect.centerX(),
+                    rendererView.fieldRect.centerY()
                 )
-                rendererView.invalidate()
             }
+            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 15f).let {
+                if (it > 180f) it - 360f else it
+            }
+            rendererView.invalidate()
         }
     }
 
@@ -247,15 +273,4 @@ class OverlayService : Service() {
     private fun buildNotification(): Notification {
         return Notification.Builder(this, "plato_rebound_channel")
             .setContentTitle("Plato Rebound Assistant actif")
-            .setContentText("Touchez la bulle pour analyser le ballon et les rebonds")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .build()
-    }
-
-    override fun onDestroy() {
-        releaseProjection()
-        if (::bubbleView.isInitialized) windowManager.removeView(bubbleView)
-        if (::rendererView.isInitialized) windowManager.removeView(rendererView)
-        super.onDestroy()
-    }
-}
+            .setContentText("Touchez la bulle
