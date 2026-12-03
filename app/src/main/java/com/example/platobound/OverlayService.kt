@@ -1,3 +1,4 @@
+
 package com.example.platobound
 
 import android.app.Notification
@@ -37,14 +38,15 @@ class OverlayService : Service() {
 
     private val analyzer = FrameAnalyzer()
     private val mainHandler = Handler(Looper.getMainLooper())
+
     private var isLiveTracking = false
     private var lastKnownBall: PointF? = null
 
     private val liveDetectionRunnable = object : Runnable {
         override fun run() {
             if (isLiveTracking) {
-                refreshOverlay(rotateAngleOnRun = false)
-                mainHandler.postDelayed(this, 120L)
+                refreshOverlay()
+                mainHandler.postDelayed(this, 160L)
             }
         }
     }
@@ -53,29 +55,38 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         startForeground(101, buildNotification())
         setupOverlayViews()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
         val resultCode = intent?.getIntExtra("RESULT_CODE", -1) ?: -1
-        val dataIntent: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent?.getParcelableExtra("DATA_INTENT", Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra("DATA_INTENT")
-        }
+
+        val dataIntent: Intent? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent?.getParcelableExtra("DATA_INTENT", Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent?.getParcelableExtra("DATA_INTENT")
+            }
 
         if (resultCode != -1 && dataIntent != null) {
             setupMediaProjection(resultCode, dataIntent)
         }
+
         return START_NOT_STICKY
     }
 
     private fun setupOverlayViews() {
         val metrics = resources.displayMetrics
+
         val defaultField = RectF(
             metrics.widthPixels * 0.21f,
             metrics.heightPixels * 0.19f,
@@ -87,7 +98,7 @@ class OverlayService : Service() {
             updateField(defaultField)
         }
 
-        val trajectoryParams = WindowManager.LayoutParams(
+        val rendererParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -96,13 +107,14 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        windowManager.addView(rendererView, trajectoryParams)
+
+        windowManager.addView(rendererView, rendererParams)
 
         bubbleView = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_menu_compass)
             setBackgroundColor(0xCC1E293B.toInt())
-            val pad = 28
-            setPadding(pad, pad, pad, pad)
+            setPadding(28, 28, 28, 28)
+            contentDescription = "Plato Rebound Assistant"
         }
 
         val bubbleParams = WindowManager.LayoutParams(
@@ -132,38 +144,41 @@ class OverlayService : Service() {
                         touchX = event.rawX
                         touchY = event.rawY
                         moved = false
-
-                        bubbleView.setBackgroundColor(0xCC00E5FF.toInt())
-                        bubbleView.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70).start()
                         return true
                     }
+
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (event.rawX - touchX).toInt()
                         val dy = (event.rawY - touchY).toInt()
-                        if (kotlin.math.abs(dx) > 12 || kotlin.math.abs(dy) > 12) {
+
+                        if (kotlin.math.abs(dx) > 12 ||
+                            kotlin.math.abs(dy) > 12
+                        ) {
                             moved = true
                         }
+
                         bubbleParams.x = startX + dx
                         bubbleParams.y = startY + dy
                         windowManager.updateViewLayout(bubbleView, bubbleParams)
                         return true
                     }
-                    MotionEvent.ACTION_UP -> {
-                        bubbleView.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
-                        mainHandler.postDelayed({
-                            bubbleView.setBackgroundColor(0xCC1E293B.toInt())
-                        }, 140)
 
+                    MotionEvent.ACTION_UP -> {
                         if (!moved) {
                             v.performClick()
-                            refreshOverlay(rotateAngleOnRun = true)
+                            refreshOverlay()
                         }
                         return true
                     }
                 }
+
                 return false
             }
         })
+
+        bubbleView.setOnClickListener {
+            refreshOverlay()
+        }
 
         windowManager.addView(bubbleView, bubbleParams)
     }
@@ -171,55 +186,55 @@ class OverlayService : Service() {
     private fun setupMediaProjection(resultCode: Int, data: Intent) {
         releaseProjection()
 
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val manager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+
         val projection = manager.getMediaProjection(resultCode, data) ?: return
         mediaProjection = projection
 
-        projection.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                mainHandler.post { releaseProjection() }
-            }
-        }, mainHandler)
+        projection.registerCallback(
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    mainHandler.post {
+                        releaseProjection()
+                    }
+                }
+            },
+            mainHandler
+        )
 
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels / 2
         val height = metrics.heightPixels / 2
-        val density = metrics.densityDpi
 
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
+        imageReader = ImageReader.newInstance(
+            width,
+            height,
+            PixelFormat.RGBA_8888,
+            3
+        )
 
         virtualDisplay = projection.createVirtualDisplay(
             "PlatoReboundCapture",
             width,
             height,
-            density,
+            metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
+            imageReader!!.surface,
             null,
             mainHandler
         )
 
         mainHandler.removeCallbacks(liveDetectionRunnable)
         isLiveTracking = true
-        mainHandler.postDelayed(liveDetectionRunnable, 120L)
+        mainHandler.post(liveDetectionRunnable)
     }
 
-    private fun refreshOverlay(rotateAngleOnRun: Boolean) {
-        if (rotateAngleOnRun) {
-            rendererView.aimAngleDeg = (rendererView.aimAngleDeg + 10f).let {
-                if (it > 180f) it - 360f else it
-            }
-        }
-
-        val reader = imageReader
-        val image = reader?.acquireLatestImage()
+    private fun refreshOverlay() {
+        val image = imageReader?.acquireLatestImage()
 
         if (image == null) {
-            rendererView.ballPosition = lastKnownBall ?: PointF(
-                rendererView.fieldRect.centerX(),
-                rendererView.fieldRect.centerY()
-            )
+            rendererView.ballPosition = lastKnownBall
             rendererView.invalidate()
             return
         }
@@ -236,35 +251,62 @@ class OverlayService : Service() {
                 it.height,
                 Bitmap.Config.ARGB_8888
             )
+
             rawBitmap.copyPixelsFromBuffer(buffer)
 
-            val fullBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, it.width, it.height)
-            rawBitmap.recycle()
-
-            val scaleX = fullBitmap.width.toFloat() / resources.displayMetrics.widthPixels
-            val scaleY = fullBitmap.height.toFloat() / resources.displayMetrics.heightPixels
-
-            val scaledField = RectF(
-                rendererView.fieldRect.left * scaleX,
-                rendererView.fieldRect.top * scaleY,
-                rendererView.fieldRect.right * scaleX,
-                rendererView.fieldRect.bottom * scaleY
+            val bitmap = Bitmap.createBitmap(
+                rawBitmap,
+                0,
+                0,
+                it.width,
+                it.height
             )
 
-            val detected = analyzer.detectBallPosition(fullBitmap, scaledField)
-            fullBitmap.recycle()
+            rawBitmap.recycle()
 
-            if (detected != null) {
-                val mapped = PointF(detected.x / scaleX, detected.y / scaleY)
-                lastKnownBall = mapped
-                rendererView.ballPosition = mapped
-            } else {
-                rendererView.ballPosition = lastKnownBall ?: PointF(
-                    rendererView.fieldRect.centerX(),
-                    rendererView.fieldRect.centerY()
+            val screenWidth = resources.displayMetrics.widthPixels.toFloat()
+            val screenHeight = resources.displayMetrics.heightPixels.toFloat()
+
+            val scaleX = bitmap.width / screenWidth
+            val scaleY = bitmap.height / screenHeight
+
+            val field = rendererView.fieldRect
+
+            val scaledField = RectF(
+                field.left * scaleX,
+                field.top * scaleY,
+                field.right * scaleX,
+                field.bottom * scaleY
+            )
+
+            val detectedBall = analyzer.detectBallPosition(bitmap, scaledField)
+            val detectedAim = analyzer.detectAimCandidate(bitmap, scaledField)
+
+            if (detectedBall != null) {
+                lastKnownBall = PointF(
+                    detectedBall.x / scaleX,
+                    detectedBall.y / scaleY
                 )
             }
 
+            rendererView.ballPosition = lastKnownBall
+
+            rendererView.aimCandidate = detectedAim?.let { candidate ->
+                AimCandidate(
+                    first = PointF(
+                        candidate.first.x / scaleX,
+                        candidate.first.y / scaleY
+                    ),
+                    second = PointF(
+                        candidate.second.x / scaleX,
+                        candidate.second.y / scaleY
+                    ),
+                    confidence = candidate.confidence,
+                    length = candidate.length / scaleX
+                )
+            }
+
+            bitmap.recycle()
             rendererView.invalidate()
         }
     }
@@ -272,36 +314,60 @@ class OverlayService : Service() {
     private fun releaseProjection() {
         isLiveTracking = false
         mainHandler.removeCallbacks(liveDetectionRunnable)
+
         virtualDisplay?.release()
         virtualDisplay = null
+
         imageReader?.close()
         imageReader = null
+
         mediaProjection?.stop()
         mediaProjection = null
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            "plato_rebound_channel",
-            "Plato Rebound Assistant",
-            NotificationManager.IMPORTANCE_LOW
-        )
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(channel)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "plato_rebound_channel",
+                "Plato Rebound Assistant",
+                NotificationManager.IMPORTANCE_LOW
+            )
+
+            val manager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            manager.createNotificationChannel(channel)
+        }
     }
 
     private fun buildNotification(): Notification {
-        return Notification.Builder(this, "plato_rebound_channel")
-            .setContentTitle("Plato Rebound Assistant actif")
-            .setContentText("Suivi en direct du ballon et des rebonds")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "plato_rebound_channel")
+                .setContentTitle("Plato Rebound Assistant actif")
+                .setContentText("Détection du ballon et de la visée")
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("Plato Rebound Assistant actif")
+                .setContentText("Détection du ballon et de la visée")
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .build()
+        }
     }
 
     override fun onDestroy() {
         releaseProjection()
-        if (::bubbleView.isInitialized) windowManager.removeView(bubbleView)
-        if (::rendererView.isInitialized) windowManager.removeView(rendererView)
+
+        if (::bubbleView.isInitialized) {
+            windowManager.removeView(bubbleView)
+        }
+
+        if (::rendererView.isInitialized) {
+            windowManager.removeView(rendererView)
+        }
+
         super.onDestroy()
     }
 }
